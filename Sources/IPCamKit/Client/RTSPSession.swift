@@ -3,7 +3,12 @@
 // Port of retina src/client/mod.rs - RTSP session state machine
 
 import Foundation
+import Dispatch
 import Network
+
+private func ipcamElapsedDuration(from start: DispatchTime, to end: DispatchTime) -> Duration {
+  .nanoseconds(Int64(clamping: end.uptimeNanoseconds &- start.uptimeNanoseconds))
+}
 
 /// Transport mode for RTP data.
 public enum Transport: Sendable {
@@ -906,7 +911,7 @@ actor SessionState {
   // MARK: RTCP receiver reports
 
   /// Origin for arrival times in the jitter estimate.
-  private let clockOrigin = ContinuousClock.now
+  private let clockOrigin = DispatchTime.now()
   /// SSRC the client reports (and keys SRTCP) with.
   private let reporterSSRC = UInt32.random(in: .min ... .max)
   /// SDES CNAME of the reports: random, so it identifies nothing about the host.
@@ -983,7 +988,7 @@ actor SessionState {
   /// When the backchannel's first send or latest talkspurt began, and the
   /// RTP clock ticks of audio sent since; measures the silence before the
   /// next talkspurt.
-  private var backchannelClockAnchor: (instant: ContinuousClock.Instant, sentTicks: UInt64)?
+  private var backchannelClockAnchor: (instant: DispatchTime, sentTicks: UInt64)?
 
   // MARK: Replay
 
@@ -1801,14 +1806,14 @@ actor SessionState {
             ? "The session is paused; call play() to resume it"
             : "The session is not playing")
     }
-    let now = ContinuousClock.now
+    let now = DispatchTime.now()
     var anchor = backchannelClockAnchor ?? (now, 0)
     if startsTalkspurt {
       // Where the RTP clock would be had audio kept flowing in real time;
       // skip forward to it if the audio sent so far ends earlier.
       packetizer.startTalkspurt(
         skippingTicks: Self.talkspurtSkip(
-          elapsed: now - anchor.instant, clockRate: packetizer.clockRate,
+          elapsed: ipcamElapsedDuration(from: anchor.instant, to: now), clockRate: packetizer.clockRate,
           sentTicks: anchor.sentTicks))
       anchor = (now, 0)
     }
@@ -2746,7 +2751,7 @@ actor SessionState {
         timestamp: pkt.timestamp.timestamp, ext: ext)
     }
     let clockRate = Double(pkt.timestamp.clockRate)
-    let (seconds, attoseconds) = (ContinuousClock.now - clockOrigin).components
+    let (seconds, attoseconds) = ipcamElapsedDuration(from: clockOrigin, to: DispatchTime.now()).components
     let arrivalTicks = Int64((Double(seconds) + Double(attoseconds) * 1e-18) * clockRate)
     receptionStats[streamIndex, default: ReceptionStats()].recordPacket(
       ssrc: pkt.ssrc, sequence: pkt.sequenceNumber, rtpTimestamp: pkt.raw.rtpTimestamp,
@@ -2914,7 +2919,7 @@ actor SessionState {
       {
         receptionStats[streamIndex, default: ReceptionStats()].recordSenderReport(
           ssrc: report.ssrc, ntpTimestamp: report.ntpTimestamp.rawValue,
-          arrival: ContinuousClock.now)
+          arrival: DispatchTime.now())
       }
       deliver(
         .rtcp(
@@ -3217,7 +3222,7 @@ actor SessionState {
 
   private func sendReceiverReports() async {
     guard isPlaying, let conn = connection else { return }
-    let now = ContinuousClock.now
+    let now = DispatchTime.now()
     for index in receptionStats.keys.sorted() {
       // Checked per stream: pause() or stop() may run while an earlier report
       // is sent, and nothing may follow TEARDOWN. UDP reports continue while

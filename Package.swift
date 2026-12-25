@@ -6,7 +6,7 @@ let package = Package(
   name: "IPCamKit",
   platforms: [
     .macOS(.v13),
-    .iOS(.v16),
+    .iOS(.v15),
     .tvOS(.v16),
     .macCatalyst(.v16),
     .visionOS(.v1),

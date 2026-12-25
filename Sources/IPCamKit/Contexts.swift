@@ -3,6 +3,7 @@
 // Port of retina (https://github.com/scottlamb/retina) src/lib.rs context types
 
 import Foundation
+import Dispatch
 
 /// RTSP connection context. Identifies a flow in a packet capture.
 public struct ConnectionContext: Sendable, CustomStringConvertible, CustomDebugStringConvertible {
@@ -46,16 +47,16 @@ public struct RtspMessageContext: Sendable, Equatable, CustomStringConvertible,
   public let receivedWall: WallTime
 
   /// Monotonic time when the message was received.
-  public let received: ContinuousClock.Instant
+  public let received: DispatchTime
 
-  public init(pos: UInt64, receivedWall: WallTime, received: ContinuousClock.Instant) {
+  public init(pos: UInt64, receivedWall: WallTime, received: DispatchTime) {
     self.pos = pos
     self.receivedWall = receivedWall
     self.received = received
   }
 
   public static func dummy() -> RtspMessageContext {
-    RtspMessageContext(pos: 0, receivedWall: .now(), received: .now)
+    RtspMessageContext(pos: 0, receivedWall: .now(), received: DispatchTime.now())
   }
 
   public var description: String {

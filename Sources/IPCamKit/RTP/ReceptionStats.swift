@@ -3,6 +3,7 @@
 // Reception statistics and RTCP receiver reports (RFC 3550 section 6.4.2, appendix A)
 
 import Foundation
+import Dispatch
 
 /// What a receiver report says about one RTP source: packets expected and
 /// received, interarrival jitter, and the timing of the source's last sender
@@ -28,7 +29,7 @@ struct ReceptionStats: Sendable {
   /// The last sender report: its SSRC, the middle 32 bits of its NTP
   /// timestamp, and when it arrived. Kept across a reset, since a report can
   /// arrive before the source's first packet.
-  private var lastSenderReport: (ssrc: UInt32, middle: UInt32, arrival: ContinuousClock.Instant)?
+  private var lastSenderReport: (ssrc: UInt32, middle: UInt32, arrival: DispatchTime)?
 
   /// Record a packet the in-order parser accepted. `arrivalTicks` is the
   /// arrival time in RTP clock units on any fixed origin. `timingRestarted`
@@ -84,14 +85,14 @@ struct ReceptionStats: Sendable {
 
   /// Record a sender report (its sender's SSRC and 64-bit NTP timestamp).
   mutating func recordSenderReport(
-    ssrc: UInt32, ntpTimestamp: UInt64, arrival: ContinuousClock.Instant
+    ssrc: UInt32, ntpTimestamp: UInt64, arrival: DispatchTime
   ) {
     lastSenderReport = (ssrc, UInt32(truncatingIfNeeded: ntpTimestamp >> 16), arrival)
   }
 
   /// The 24-byte report block for the source, or nil before its first packet.
   /// Advances the interval used for the fraction-lost field (appendix A.3).
-  mutating func reportBlock(now: ContinuousClock.Instant) -> Data? {
+  mutating func reportBlock(now: DispatchTime) -> Data? {
     guard let sourceSSRC else { return nil }
     let extendedMax = cycles &+ UInt32(maxSequence)
     let expected = extendedMax &- UInt32(baseSequence) &+ 1
@@ -111,8 +112,8 @@ struct ReceptionStats: Sendable {
     var delaySinceLastSR: UInt32 = 0
     if let report = lastSenderReport, report.ssrc == sourceSSRC {
       lastSR = report.middle
-      let (seconds, attoseconds) = (now - report.arrival).components
-      let units = (Double(seconds) + Double(attoseconds) * 1e-18) * 65536
+      let elapsedNanoseconds = now.uptimeNanoseconds &- report.arrival.uptimeNanoseconds
+      let units = Double(elapsedNanoseconds) * 65536 / 1_000_000_000
       delaySinceLastSR = UInt32(min(max(units, 0), Double(UInt32.max)))
     }
 
